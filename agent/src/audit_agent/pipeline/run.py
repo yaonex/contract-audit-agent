@@ -34,6 +34,7 @@ def run_audit(
     run_id: str | None = None,
     model: str | None = None,
     prompt_version: str | None = None,
+    categories: list[str] | None = None,
     settings: Settings | None = None,
     client: AgentClient | None = None,
     tracer: Tracer | None = None,
@@ -49,8 +50,10 @@ def run_audit(
         filename_prefix: Optional prefix for the generated report files.
         root: Audit root directory for relative paths.
         run_id: Run identifier (auto-generated if omitted).
-        model: LLM model name (defaults to settings.llm_model).
-        prompt_version: Prompt version (defaults to 'reentrancy.v1').
+        model: LLM model name (defaults to settings.llm_model). Must be on the verified
+            whitelist; the name is applied to the LLM client, not only to the report.
+        prompt_version: Prompt id (defaults to 'reentrancy.v1').
+        categories: Vulnerability categories to run discoverers for (default: reentrancy).
         settings: Application settings instance.
         client: Optional AgentClient (injectable for testing).
         tracer: Optional Tracer (injectable for testing).
@@ -64,7 +67,14 @@ def run_audit(
     effective_run_id = run_id or uuid4().hex[:12]
     effective_model = model or cfg.llm_model
     effective_prompt = prompt_version or "reentrancy.v1"
+    covered = list(categories) if categories else ["reentrancy"]
     started_at = datetime.now(UTC)
+
+    # An explicit model must actually be called, not only written into the report: a report
+    # claiming a model that did not produce the findings poisons the model-swap experiments.
+    # LLMClient rejects names that are not on the verified whitelist (llm/models.py).
+    if effective_model != cfg.llm_model:
+        cfg = cfg.model_copy(update={"llm_model": effective_model})
 
     tracker = cost_tracker or CostTracker.from_settings(cfg)
     if client is not None and hasattr(client, "budget") and client.budget is None:
@@ -81,7 +91,7 @@ def run_audit(
         "root": str(root) if root else None,
         "model": effective_model,
         "prompt_version": effective_prompt,
-        "covered_categories": ["reentrancy"],
+        "covered_categories": covered,
         "max_total_tokens": cfg.max_total_tokens,
         "max_cost_usd": cfg.max_cost_usd,
         "context_max_tokens": cfg.context_max_tokens,
@@ -130,7 +140,7 @@ def run_audit(
             prompt_version=effective_prompt,
             max_total_tokens=cfg.max_total_tokens,
             max_cost_usd=cfg.max_cost_usd,
-            covered_categories=["reentrancy"],
+            covered_categories=covered,
         ),
         tool_versions=final_state.get("tool_versions", {}),
         model=effective_model,
