@@ -1,9 +1,10 @@
-import pytest
 import threading
 
+import pytest
+
 from audit_agent.config import Settings
+from audit_agent.llm.cache import LLMCache, ReplayMiss, make_cache_key
 from audit_agent.llm.types import ChatResult, Usage
-from audit_agent.llm.cache import LLMCache, make_cache_key, ReplayMiss
 
 BASE = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "temperature": 0.0}
 

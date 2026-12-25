@@ -1,4 +1,4 @@
-.PHONY: sync proto test eval audit index-kb lint
+.PHONY: sync proto test test-integration eval audit index-kb lint
 
 AGENT := uv run --project agent
 
@@ -11,17 +11,22 @@ proto:
 test:
 	$(AGENT) --extra dev pytest agent/tests
 
+# Hits a real paid LLM endpoint; needs AUDIT_LLM_API_KEY. Excluded from `make test`.
+test-integration:
+	$(AGENT) --extra dev pytest agent/tests -m integration
+
 lint:
 	$(AGENT) ruff check agent
 
+# Every target below runs from the repository root: Settings resolves its paths against cwd.
 audit:
 	$(AGENT) audit-agent audit $(FILE)
 
 index-kb:
-	cd agent && uv run audit-agent index-kb ../knowledge_base/processed
+	$(AGENT) audit-agent index-kb
 
 eval:
-	cd agent && uv run audit-agent eval --split dev
+	$(AGENT) audit-agent eval
 
 verify-model:
 	@test -n "$(MODEL)" || (echo "usage: make verify-model MODEL=<model-name>"; exit 1)

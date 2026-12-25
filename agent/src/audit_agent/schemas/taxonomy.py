@@ -71,6 +71,13 @@ class Taxonomy(BaseModel):
 @lru_cache
 def load_taxonomy(path: Path | None = None) -> Taxonomy:
     """Load and validate the taxonomy. Cached per path."""
-    path = path or get_settings().taxonomy_path
+    path = Path(path or get_settings().taxonomy_path)
+    if not path.is_file():
+        # Settings paths are relative to the repository root (the Makefile runs everything
+        # from there). Say so explicitly instead of letting a bare FileNotFoundError bubble up.
+        raise FileNotFoundError(
+            f"taxonomy file not found: '{path}' (resolved against cwd '{Path.cwd()}'). "
+            "Run from the repository root, or set AUDIT_TAXONOMY_PATH."
+        )
     with open(path, encoding="utf-8") as f:
         return Taxonomy.model_validate(yaml.safe_load(f))

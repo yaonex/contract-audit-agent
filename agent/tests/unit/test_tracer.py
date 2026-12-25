@@ -37,9 +37,8 @@ def test_error_is_recorded_and_reraised(tmp_path):
 
 def test_nested_spans_link_parent(tmp_path):
     t = make_tracer(tmp_path)
-    with t.span("node", "outer"):
-        with t.span("llm", "inner"):
-            pass
+    with t.span("node", "outer"), t.span("llm", "inner"):
+        pass
     by_name = {e.name: e for e in read_events(t.path)}
     assert by_name["inner"].parent_id == by_name["outer"].span_id
     assert by_name["outer"].parent_id is None

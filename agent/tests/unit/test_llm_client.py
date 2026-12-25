@@ -7,12 +7,13 @@ import pytest
 from pydantic import SecretStr
 
 from audit_agent.config import Settings
-from audit_agent.llm.client import LLMClient, LLMError
-from audit_agent.llm.models import SupportedModel
-from audit_agent.observability.tracer import Tracer, read_events
-from audit_agent.llm.cost import BudgetExceeded, CostTracker
 from audit_agent.llm.cache import LLMCache, ReplayMiss
+from audit_agent.llm.client import LLMClient, LLMError
+from audit_agent.llm.cost import BudgetExceeded, CostTracker
+from audit_agent.llm.models import SupportedModel
 from audit_agent.llm.types import CacheMode
+from audit_agent.observability.tracer import Tracer, read_events
+
 
 class Boom(openai.OpenAIError):
     pass

@@ -3,11 +3,17 @@ import threading
 import pytest
 
 from audit_agent.llm.client import Usage
-from audit_agent.llm.cost import BudgetExceeded, CostTracker, estimate_tokens, estimate_tokens_from_chars, token_units
+from audit_agent.llm.cost import (
+    BudgetExceeded,
+    CostTracker,
+    estimate_tokens,
+    estimate_tokens_from_chars,
+    token_units,
+)
 
 
 def tracker(**over) -> CostTracker:
-    base = dict(max_total_tokens=1000, max_cost_usd=1.0)
+    base = {"max_total_tokens": 1000, "max_cost_usd": 1.0}
     return CostTracker(**{**base, **over})
 
 

@@ -122,7 +122,7 @@ def extract_compile_error(stderr: str) -> str:
     if marker in stderr:
         text = stderr.rsplit(marker, 1)[1]
     else:
-        match = re.search(r"^Error.*$", stderr, re.M)
+        match = re.search(r"^Error.*$", stderr, re.MULTILINE)
         text = stderr[match.start():] if match else _tail(stderr)
     return _cap(re.sub(r"\n{3,}", "\n\n", text))
 

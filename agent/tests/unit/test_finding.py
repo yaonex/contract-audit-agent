@@ -2,19 +2,23 @@ import pytest
 from pydantic import ValidationError
 
 from audit_agent.schemas.finding import (
-    CodeLocation, Finding, FindingDraft, FindingSource, FindingStatus,
+    CodeLocation,
+    Finding,
+    FindingDraft,
+    FindingSource,
+    FindingStatus,
 )
 
 
 def make_draft(**over) -> FindingDraft:
-    base = dict(
-        category="reentrancy",
-        title="Reentrancy in withdraw",
-        description="External call before balance update.",
-        location=CodeLocation(file="Bank.sol", line_start=10, line_end=14, function="withdraw"),
-        severity="high",
-        confidence=0.8,
-    )
+    base = {
+        "category": "reentrancy",
+        "title": "Reentrancy in withdraw",
+        "description": "External call before balance update.",
+        "location": CodeLocation(file="Bank.sol", line_start=10, line_end=14, function="withdraw"),
+        "severity": "high",
+        "confidence": 0.8,
+    }
     base.update(over)
     return FindingDraft.model_validate(base)
 

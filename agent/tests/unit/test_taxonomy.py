@@ -1,6 +1,6 @@
-import pytest
-
 from pathlib import Path
+
+import pytest
 
 from audit_agent.schemas.taxonomy import Taxonomy, load_taxonomy
 

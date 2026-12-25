@@ -37,6 +37,16 @@ packages = ["src/audit_agent"]
 [tool.ruff]
 line-length = 100
 
+[tool.ruff.lint.per-file-ignores]
+# Typer's documented API passes typer.Argument/typer.Option calls as parameter defaults.
+"src/audit_agent/cli.py" = ["B008"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Tests marked `integration` talk to a real paid endpoint (network + a valid API key).
+# They are excluded by default so `make test` is green on any machine; run them with
+# `make test-integration`. The real-Slither tests stay in the default suite: they are
+# local, deterministic and free.
+markers = ["integration: calls a real LLM endpoint (needs network and a valid API key)"]
+addopts = "-m 'not integration'"

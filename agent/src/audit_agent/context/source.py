@@ -47,9 +47,9 @@ MAX_LINE_CHARS = 2000
 _MAX_IMPORTS = 50
 _MAX_IMPORT_CHARS = 200
 
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _LINE_COMMENT = re.compile(r"//[^\n]*")
-_IMPORT = re.compile(r"(?:^|(?<=;))\s*(import\b[^;]*;)", re.M)
+_IMPORT = re.compile(r"(?:^|(?<=;))\s*(import\b[^;]*;)", re.MULTILINE)
 
 
 class RangeStatus(StrEnum):

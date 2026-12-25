@@ -170,7 +170,7 @@ class ToolRegistry:
             raise
         except ToolError as exc:
             return ToolResult(f"error: {exc}", error_kind="tool_failed")
-        except Exception as exc:  # a bug in the tool: hide the details from the model
+        except Exception as exc:  # noqa: BLE001 - a bug in the tool: hide details from the model
             return ToolResult(
                 f"error: internal failure while running '{name}' ({type(exc).__name__}). "
                 "This is not caused by your arguments; try a different approach.",

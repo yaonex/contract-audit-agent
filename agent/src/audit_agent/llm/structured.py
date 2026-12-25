@@ -61,7 +61,7 @@ from pydantic import BaseModel, ValidationError
 from audit_agent.llm.types import ChatResult
 from audit_agent.observability.tracer import SpanHandle, Tracer
 
-_FENCE = re.compile(r"```([^\n`]*)\n(.*?)```", re.S)
+_FENCE = re.compile(r"```([^\n`]*)\n(.*?)```", re.DOTALL)
 _ANSWER_LANGS = frozenset({"", "json"})   # code blocks that may hold the answer
 _MAX_FEEDBACK_ERRORS = 10
 _MAX_FEEDBACK_CHARS = 1500

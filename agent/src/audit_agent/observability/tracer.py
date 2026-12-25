@@ -125,9 +125,8 @@ class Tracer:
     def _write(self, event: TraceEvent) -> None:
         line = event.model_dump_json() + "\n"
         try:
-            with self._lock:
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(line)
+            with self._lock, open(self.path, "a", encoding="utf-8") as f:
+                f.write(line)
         except OSError:
             logger.warning("trace write failed: %s", self.path, exc_info=True)
 

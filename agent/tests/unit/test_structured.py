@@ -5,7 +5,14 @@ from audit_agent.llm.cache import ReplayMiss, make_cache_key
 from audit_agent.llm.client import LLMError
 from audit_agent.llm.cost import BudgetExceeded
 from audit_agent.llm.structured import (
-    OutputTruncated, ScanReport, StructuredOutputError, iter_candidates, structured_chat, ParseFailure, ParseSuccess, parse_reply
+    OutputTruncated,
+    ParseFailure,
+    ParseSuccess,
+    ScanReport,
+    StructuredOutputError,
+    iter_candidates,
+    parse_reply,
+    structured_chat,
 )
 from audit_agent.llm.types import ChatResult
 from audit_agent.observability.tracer import Tracer, read_events

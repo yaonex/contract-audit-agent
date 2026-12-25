@@ -1,5 +1,5 @@
+
 import pytest
-from typing import Type
 from pydantic import BaseModel, Field
 
 from audit_agent.llm.cache import ReplayMiss
@@ -22,7 +22,7 @@ def add_tool() -> Tool[AddArgs]:
                 func=lambda p: str(p.a + p.b))
 
 
-def tool_with(func, params: Type[BaseModel]=NoArgs, name="t") -> Tool:
+def tool_with(func, params: type[BaseModel]=NoArgs, name="t") -> Tool:
     return Tool(name=name, description="d", params=params, func=func)
 
 

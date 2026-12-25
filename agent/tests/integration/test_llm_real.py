@@ -4,9 +4,12 @@ from audit_agent.config import get_settings
 from audit_agent.llm.client import LLMClient
 from audit_agent.observability.tracer import Tracer
 
-pytestmark = pytest.mark.skipif(
-    not get_settings().llm_api_key.get_secret_value(), reason="no AUDIT_LLM_API_KEY configured"
-)
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not get_settings().llm_api_key.get_secret_value(), reason="no AUDIT_LLM_API_KEY configured"
+    ),
+]
 
 
 def test_real_call(tmp_path):
