@@ -95,6 +95,45 @@ LLM 可能把原合约复制一份并"改"成有漏洞的版本放进 PoC，然�
 - **解决**：强制全量结构化记录 `DegradationRecord`。渲染 Markdown 时，若存在任何降级记录，置顶展示醒目的 `Degradation & Scope Notice` 警示框与降级表格；在概览区明确区分"无降级的零发现"（Clean Zero Findings）与"有降级的零发现"（Degraded Zero Findings），彻底消除歧义。
 
 
+## Phase 1.2.6 LangGraph Pipeline 与 run_audit 装配
+
+### 节点充当降级翻译器而非改动上游
+- **现象与权衡**：上游各个模块（Slither 静态分析、上下文截断、LLM 结构化解析、Discoverer 发现项落地）表示失败或降级的方式极不统一：Slither 通过状态枚举与错误字段表达；上下文构建通过截断布尔值表达；Discoverer 通过重试/截断计数字段表达；某些底层错误（如文件缺失、鉴权失败）直接抛出异常。如果改动上游各模块使其统一适配 LangGraph，将破坏已有的模块自治性并导致大量回归风险。
+- **解决**：保持上游模块内部逻辑与异常机制完全不变。由 LangGraph 节点统一作为"薄适配层与降级翻译器"：各节点捕获或读取上游信号，统一翻译为 `DegradationRecord`，使用追加型 reducer 写入 `state["degradations"]`。在 `report/builder.py` 中抽取可复用的映射函数，并在生成报告时以 `(stage, type, description)` 键去重，保证节点翻译和报告构建两端一致且不重复。
+
+### 致命错误终止仍必须产出报告
+- **现象与权衡**：当目标文件不存在、LLM 完全不可用（鉴权失败、连接断开、重试耗尽）或预算耗尽时，属于不可降级的致命错误，必须终止流水线后续节点的执行。但如果直接在节点抛出未捕获异常或调用 `sys.exit`，调用方和用户将丢失全部中间产物，什么报告都拿不到。
+- **解决**：不可降级错误在节点包装器内被捕获并转化为结构化终止状态：设置 `terminated=True`、`termination_reason`，并追加一条 `DegradationType.EXECUTION_TERMINATED` 的降级记录。LangGraph 通过条件边检测 `terminated` 标记，直接将后续节点路由至 `END`。`run_audit` 即使在终止路径下依然调用 `build_report` 正常输出 AuditReport（及落盘的 JSON/Markdown 文件）。报告中清晰展示已完成的步骤、终止原因与阶段，彻底避免"因异常退出导致一无所有"。
+
+### State 严禁万能口袋字段
+- **现象与权衡**：在图编排状态管理中，开发者容易为了图省事向 State 中放入类似 `raw_outputs: dict`、`run_meta_overrides: dict` 或直接塞入 `AuditReport` 实例，导致 State 职责膨胀成不可预测的黑盒。
+- **解决**：坚持最小 State 原则。State 只包含两类数据：① 下游节点执行必须消费的输入/中间产物（`target_path`、`context`、`tool_versions` 等）；② 最终报告组装所必需的元数据（`findings`、`degradations`、`node_durations`、`completed_steps`、`terminated`）。`AuditReport` 本身处于图之外，由 `run_audit` 在图执行完成后组装。`degradations` 与 `findings` 均采用 `operator.add` 增量追加，避免节点间数据覆盖。
+
+### LangGraph 1.2.14 实际 API 细节与预期差异
+- **现象与权衡**：
+  1. 条件边语法：`builder.add_conditional_edges(source, condition_fn, path_map)`。在 1.2.14 中，如果传递列表而不是字典映射（例如 `[target, END]`），路由解析在某些条件判断下可能与预期不一致；推荐显式提供字典映射 `{"next_node": "next_node", END: END}`，清晰安全。
+  2. State 类型与 Reducer：使用 `TypedDict(..., total=False)` 配合 `Annotated[T, reducer_fn]` 是最轻量且符合官方惯例的用法。节点返回局部字典更新时，非 Annotated 字段按覆盖合并，Annotated 字段按指定 reducer（如 `operator.add` 或自定义字典合并函数）追加。
+  3. 耗时精度：在全 Mock 的单元测试环境下，单个纯内存节点的运行时间可能小于 0.5 毫秒。如果节点在包装器内直接 `round(..., 3)`，可能得到 `0.0` 秒。包装层保留 4 位小数，报告层汇总后再统一按 3 位小数对账。
+
+### 为将来 Fan-out 与反馈环预留的设计点（接入意图）
+- **多类别并行 Discoverer (Fan-out)**：当前最小图按单一直线连接 `static_analysis -> context_construction -> discoverer`。未来支持多漏洞类别（如 access_control, reentrancy, oracle）并发挖掘时，只需在 `context_construction` 之后引出条件分支或 Send 模式并发到多个 `discoverer_{category}` 节点，由于 `findings` 与 `degradations` 均配置了 `operator.add` 追加型 reducer，各分片结果无需重写合并逻辑即可自动汇聚。
+- **Verifier 与 Judge 节点 (反馈环)**：在 `discoverer` 之后接入 `verifier` 节点（运行 PoC 沙箱）与 `judge` 节点（裁决去重与置信度更新）。若 PoC 验证失败需修正代码，可通过条件边从 `verifier` 回退到 `repair/refine` 节点形成局部反馈环，由于 `state` 中的 `completed_steps` 和 `degradations` 能够完整回溯执行轨迹，外层 `run_audit` 入口完全不需要做任何结构重写。
+
+### "未执行"与"失败"必须严格区分，否则报告对外说谎
+- **现象**：当流水线在静态分析阶段因"目标文件不存在"提前终止时，Slither 实际根本未被调用，但漏斗统计如果把缺失的对象按状态兜底判断，就会显示 `Slither Kept Findings: Failed (tool_missing)`，给读者产生"环境未安装 solc 导致失败"的虚假错误归因；同时下游 Discoverer 候选数与最终发现数显示为 `0`，给读者一种"跑过了但没找到漏洞"的假象。
+- **根因**：漏斗统计与报告展现只看局部结构体是否存在，没有结合整次流水线的 `run_status`（completed vs terminated）以及 `completed_steps` 进行上下文研判。
+- **解决**：在 `ReportStats` 中显式引入结构化状态字段（`slither_status`、`discoverer_status`、`final_status`），并在 JSON 与 Markdown 渲染中严格区分四种状态：`ok`（有数值含 0）、`failed`（带具体原因）、`disabled`（未启用）、`skipped`（未执行，因前序终止）。当运行提前终止且某步骤未完成时，Markdown 明确渲染为 `未执行（因前序终止）` 或 `N/A`，绝不虚构失败原因或展示数字 0。
+
+### 异常消息直接透传会泄露绝对路径
+- **现象**：Python 底层抛出的异常（如 `FileNotFoundError: audit target not found: /home/user/...`）或子进程 stderr 经常包含开发者本机的绝对路径。若直接将 `str(exc)` 填入 `DegradationRecord.description` 或 `termination_reason`，导出的 JSON 和 Markdown 报告会泄露机器用户名、项目目录等隐私信息。
+- **根因**：在节点包装层和错误捕获处缺乏统一的路径脱敏机制。
+- **解决**：在 `report/sanitize.py` 实现可复用的 `sanitize_paths(text, root)` 纯函数：能够相对于 `root`（或当前工作目录）解析的路径转为相对路径；其余无论 Linux 还是 Windows 风格的绝对路径，统一替换为 `<abs-path>` 占位符。在节点包装层与报告构建入口处全量脱敏。
+
+### 模型返回空结果无法与拒答/幻觉区分（重点观察项）
+- **现象**：若 LLM 正常返回 HTTP 200，但其输出解析为一个空的发现列表 `{"findings": []}`，当前 Discoverer 会将其计为模型返回 0 项，流水线继续完成并出具"零发现"报告。然而现实中，模型可能因触发敏感词拒答、对超长源码产生注意力漂移幻觉而敷衍返回空。
+- **记录**：当前 MVP 无法通过单纯的输出格式区分"真实无漏洞"与"模型拒答/幻觉"。此项记录为 Phase 1.2.7 CLI 运行真实合约与 Phase 1.4 Verifier/Judge 阶段的重点观察项（本任务只记录，不改动）。
+
+
 ## 待办清单
 
 ### Phase 1.4 Judge 阶段待办
