@@ -8,6 +8,7 @@ Jinja2 autoescape only escapes HTML (&, <, >, ", '). It does NOT prevent:
 """
 import html
 import re
+from pathlib import Path
 
 
 def sanitize_markdown(text: str | None) -> str:
@@ -49,3 +50,38 @@ def sanitize_markdown_inline(text: str | None) -> str:
     # Escape pipe characters for markdown table integrity
     escaped_pipe = flattened.replace("|", "\\|")
     return sanitize_markdown(escaped_pipe)
+
+
+
+_WIN_PATH = re.compile(
+    r"[a-zA-Z]:[\\/](?:[^<>:\"/\\|?*\n\r\t\s'`]+[\\/])*[^<>:\"/\\|?*\n\r\t\s'`]+"
+)
+_UNIX_PATH = re.compile(
+    r"(?<![a-zA-Z0-9_:/])/(?:[a-zA-Z0-9_.\-]+/)+[a-zA-Z0-9_.\-]*"
+)
+
+
+def sanitize_paths(text: str | None, root: Path | str | None = None) -> str:
+    """Sanitize absolute machine paths in free text.
+
+    - Paths relative to root (or cwd) are converted to relative POSIX paths.
+    - All other absolute paths (POSIX or Windows) are replaced with '<abs-path>'.
+    """
+    if not text:
+        return ""
+    base = Path(root).resolve() if root else Path.cwd().resolve()
+
+    # 1. Replace Windows drive paths
+    sanitized = _WIN_PATH.sub("<abs-path>", text)
+
+    # 2. Replace UNIX absolute paths
+    def _replace_unix(match: re.Match[str]) -> str:
+        raw = match.group(0).rstrip(".,;:)")
+        trailer = match.group(0)[len(raw):]
+        try:
+            rel = Path(raw).resolve().relative_to(base)
+            return rel.as_posix() + trailer
+        except (ValueError, OSError, RuntimeError):
+            return "<abs-path>" + trailer
+
+    return _UNIX_PATH.sub(_replace_unix, sanitized)

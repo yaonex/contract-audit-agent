@@ -18,7 +18,9 @@ class DegradationType(StrEnum):
     STATIC_ANALYSIS_FAILED = "static_analysis_failed"
     CONTEXT_TRUNCATED = "context_truncated"
     LLM_VALIDATION_RETRY = "llm_validation_retry"
+    LLM_OUTPUT_TRUNCATED = "llm_output_truncated"
     LINE_NUMBER_INVALID = "line_number_invalid"
+    EXECUTION_TERMINATED = "execution_terminated"
     OTHER = "other"
 
 
@@ -73,8 +75,8 @@ class ReportFinding(Finding):
         *,
         status: FindingStatus | None = None,
         snippets: list[CodeSnippet] | None = None,
-        severity_source: str = "discoverer",
-        confidence_source: str = "discoverer",
+        severity_source: str | None = None,
+        confidence_source: str | None = None,
         exploit_path: str | None = None,
         recommendation: str | None = None,
     ) -> "ReportFinding":
@@ -83,8 +85,10 @@ class ReportFinding(Finding):
         if status is not None:
             data["status"] = status
         data["snippets"] = snippets or []
-        data["severity_source"] = severity_source
-        data["confidence_source"] = confidence_source
+        if severity_source is not None:
+            data["severity_source"] = severity_source
+        if confidence_source is not None:
+            data["confidence_source"] = confidence_source
         data["exploit_path"] = exploit_path or getattr(finding, "exploit_path", None)
         data["recommendation"] = recommendation or getattr(finding, "recommendation", None)
         return cls.model_validate(data)
@@ -118,10 +122,28 @@ class RunConfig(BaseModel):
     covered_categories: list[str] = Field(default_factory=lambda: ["reentrancy"])
 
 
+class ExecutionStatus(StrEnum):
+    COMPLETED = "completed"
+    TERMINATED = "terminated"
+
+
+class RunStatus(BaseModel):
+    """Execution status and step tracking of the audit pipeline."""
+
+    status: ExecutionStatus = ExecutionStatus.COMPLETED
+    terminated_at: str | None = None
+    termination_reason: str | None = None
+    completed_steps: list[str] = Field(default_factory=list)
+    not_run_steps: list[str] = Field(default_factory=list)
+
+
 class ReportStats(BaseModel):
     slither_findings: int | None = None
-    discoverer_candidates: int = 0
-    final_findings: int = 0
+    slither_status: str = "ok"         # "ok" | "failed" | "disabled" | "skipped"
+    discoverer_candidates: int | None = None
+    discoverer_status: str = "ok"      # "ok" | "skipped"
+    final_findings: int | None = None
+    final_status: str = "ok"           # "ok" | "skipped"
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
@@ -202,6 +224,7 @@ class ContextInfo(BaseModel):
 class AuditReport(BaseModel):
     meta: RunMeta
     run_config: RunConfig = Field(default_factory=RunConfig)
+    run_status: RunStatus = Field(default_factory=RunStatus)
     target: str = ""                               # audited file/dir path
     findings: list[ReportFinding] = Field(default_factory=list)
     stats: ReportStats = Field(default_factory=ReportStats)

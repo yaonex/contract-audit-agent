@@ -6,6 +6,15 @@
 - **Generated At**: {{ meta.generated_at }} (UTC)
 - **Model**: `{{ run_config.model }}`
 - **Prompt Version**: `{{ run_config.prompt_version }}`
+- **Run Status**: `{{ run_status.status }}`
+{% if run_status.is_terminated %}
+- **Terminated At**: `{{ run_status.terminated_at }}`
+- **Termination Reason**: {{ run_status.termination_reason }}
+- **Completed Steps**: {{ run_status.completed_steps }}
+- **Not Run Steps**: {{ run_status.not_run_steps }}
+{% else %}
+- **Completed Steps**: {{ run_status.completed_steps }}
+{% endif %}
 - **Components**: {{ meta.components_summary }}
 {% if meta.tool_versions_summary %}
 - **Tools**: {{ meta.tool_versions_summary }}
@@ -16,9 +25,15 @@
 - **Verification Status**: All findings are unverified by automated PoC.
 
 {% if degradations.has_degradations %}
+{% if degradations.has_termination %}
+## 🛑 Early Termination Notice
+
+> **TERMINATED**: The audit run was terminated early due to a fatal error. Subsequent analysis stages were skipped.
+{% else %}
 ## ⚠️ Degradation Notice
 
 > **WARNING**: The audit run encountered degradations. Results may be partial or incomplete.
+{% endif %}
 
 ### Degradation Log
 | Stage | Type | Description | Location / Context |

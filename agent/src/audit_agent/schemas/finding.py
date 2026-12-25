@@ -61,7 +61,7 @@ class FindingDraft(BaseModel):
     def _normalize_and_check_category(cls, v: object) -> str:
         # LLMs often return "Access Control" / "access-control"; normalize first.
         if not isinstance(v, str):
-            raise ValueError("category must be a string")
+            raise TypeError("category must be a string")
         norm = v.strip().lower().replace("-", "_").replace(" ", "_")
         allowed = load_taxonomy().ids
         if norm not in allowed:
@@ -131,6 +131,17 @@ class Finding(FindingDraft):
     status: FindingStatus = FindingStatus.CANDIDATE
     source: FindingSource = FindingSource.DISCOVERER
     rule_id: str | None = None   # tool rule that produced it (Slither `check`); None for LLM findings
+    severity_source: str = ""
+    confidence_source: str = ""
+
+    @model_validator(mode="after")
+    def _default_sources(self) -> "Finding":
+        src = self.source.value if isinstance(self.source, FindingSource) else str(self.source)
+        if not self.severity_source:
+            self.severity_source = src
+        if not self.confidence_source:
+            self.confidence_source = src
+        return self
 
     @classmethod
     def from_draft(cls, draft: FindingDraft, source: FindingSource) -> "Finding":
