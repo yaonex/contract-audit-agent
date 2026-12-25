@@ -134,6 +134,43 @@ LLM 可能把原合约复制一份并"改"成有漏洞的版本放进 PoC，然�
 - **记录**：当前 MVP 无法通过单纯的输出格式区分"真实无漏洞"与"模型拒答/幻觉"。此项记录为 Phase 1.2.7 CLI 运行真实合约与 Phase 1.4 Verifier/Judge 阶段的重点观察项（本任务只记录，不改动）。
 
 
+## Phase 1.2.7 CLI 端到端装配
+
+### 设置路径依赖 cwd：82 个测试在子目录里全红
+- **现象**：`cd agent && pytest` 有 82 个测试以 `FileNotFoundError: 'knowledge/taxonomy.yaml'` 失败；从仓库根跑则全绿。同事在 IDE 里点运行、或新人 clone 后直接进子目录跑，第一印象就是"测试挂了"。
+- **根因**：`Settings` 的路径字段（`taxonomy_path` / `report_dir` / `trace_dir`）是相对 cwd 的，约定是"Makefile 保证 cwd = 仓库根"。这个约定只写在注释里，没有任何机制兜底，违反时的报错也毫无提示性。
+- **解决**：`agent/tests/conftest.py` 加 session 级 autouse fixture 把 cwd 固定到仓库根（`Path(__file__).resolve().parents[2]`）；`load_taxonomy()` 在文件缺失时给出明确提示（当前 cwd + 该设置哪个环境变量），把无头绪的 `FileNotFoundError` 变成可自愈的错误信息。权衡：没有把路径解析改成"向上找 pyproject.toml 锚定"，因为那会让"cwd=仓库根"这个显式契约变成隐式魔法，Phase 2 Go 侧（Viper 同样是 cwd 相对）也不好对齐；测试里消除差异即可。
+
+### 单测不该打真钱 API
+- **现象**：`test_llm_real.py` 只要 `.env` 里有一个 key（哪怕已过期）就会真发请求，key 失效时测试以 401 失败，`make test` 在换机器/换 key 时随机变红。
+- **解决**：在 `pyproject.toml` 注册 `integration` marker，`addopts = "-m 'not integration'"` 默认排除，`make test-integration` 显式跑。真实 Slither 的测试留在默认套件里：它本地、确定、免费；只有"要联网 + 要花钱 + 失败原因在环境不在代码"的测试才隔离。
+
+### 退出码是对外契约，不是提示
+- **设计**：`0` 完成且无降级；`1` 提前终止（仍有报告）；`2` 用法错误（文件不存在、非法选项、模型不在白名单）；`3` 完成但有降级（结论可能失真）。占位命令 `eval` / `index-kb` 一律退出 `2` 并打印 not implemented，**不能静默返回 0**——否则评测脚本会把"没实现"当成"跑完了一次评测"。
+- **取舍**：`3` 这个状态看起来绕，但它让脚本能区分"跑出了结果"与"跑出了结果但上游抽了一份"。若只要简单，读 JSON 里的 `run_status` / `degradations` 也能判断，退出码只是让 shell/CI 不必解析 JSON。
+
+### rich 会截断长路径，且 `--json` 必须绕开 rich
+- **现象**：`_summary_table` 一开始把落盘的 JSON/MD 路径塞进表格单元格，80 列终端下被 `rich` 截成 `.../…`，用户拿不到完整路径；同一次验证里如果 `--json` 也走 `console.print`，长 JSON 会被换行，下游 `jq` 直接失败。
+- **解决**：表格的 value 列用 `overflow="fold"`（宁可换行也不丢字），路径改为表格外单独一行打印；`--json` 用 `typer.echo(report.model_dump_json())` 输出纯文本。测试同时断言"JSON 能 `json.loads`"，把这条约束钉住。
+
+### "Steps not run" 把失败的那一步也列进去，报告自己打自己
+- **现象**：真实跑一次（key 失效）后报告写着 `Terminated At: discoverer` 同时 `Steps Not Run: discoverer`——同一步既"在它上面终止"又"没跑过"。
+- **根因**：`not_run = [s for s in all_steps if s not in completed]`，把所有没完成（包括跑了但失败）的步骤都算成"未执行"。
+- **解决**：`not_run_steps` 只取"终止阶段之后"的步骤；终止阶段本身由 `terminated_at` + 降级记录表达。语义固定为：`completed_steps` 跑完的 / `terminated_at` 跑失败的那一步 / `not_run_steps` 因前序终止而根本没启动的。
+
+### 供应商错误原文进报告会带出凭证碎片
+- **现象**：401 的响应体被 `str(exc)` 原样写入 `termination_reason` 与降级描述，于是 JSON/Markdown 里出现 `api key: ****0c17` 和 request_id。虽然是掩码形式，但报告是要发出去的东西。
+- **解决**：`report/sanitize.py` 新增 `redact_secrets()`：掩码形式的 `api key: ****xxxx`、`api_key=...`、`sk-`/`pk-`/`rk-` 前缀 token、`Bearer xxx` 统一替换为 `<redacted>`；在 `build_report` 这个唯一出口对终止原因与降级描述做"先 redact 再 sanitize_paths"。测试里同时守住反向用例（`no AUDIT_LLM_API_KEY configured` 这类普通文案不能被误伤）。
+
+### 配置里有第二个来源时，报告就会说谎
+- **现象**：`run_audit(model="xxx")` 只把名字写进 `RunMeta/RunConfig`，真正构造 `LLMClient` 用的还是 `settings.llm_model`——报告写 A 模型、实际跑 B 模型，模型对比实验全脏。
+- **解决**：`run_audit` 拿到显式 model 时 `settings.model_copy(update={"llm_model": model})` 后再建 client，模型不在 `llm/models.py` 白名单时由 `require_supported()` 抛 `ValueError`，CLI 捕获后作为用法错误退出 `2`。同理 `covered_categories` 收敛为 `run_audit` 里的一个局部变量，状态与 `RunConfig` 共用同一份。
+
+### 提示词目录的第二种命名法：一个文件写着 TODO 的同名副本
+- **现象**：`prompts/reentrancy.v1.md`（真内容）与 `prompts/discoverer/reentrancy.v1.md`（内容 `TODO`）同时存在，`load_prompt()` 只从顶层读；下一步加第二个类别时，"版本号里带类别"还是"目录里分类别"会变成两套互相矛盾的约定，且很容易编辑错文件。
+- **解决**：定死扁平契约 `{category}.{version}.md`（`judge.v1.md` / `verifier.v1.md` 同规则），删除 `prompts/discoverer/` 占位目录，契约写进 `prompts/__init__.py` 的 docstring。理由：一个文件就是一次运行可追溯的 prompt 版本，`load_prompt` 保持"名字 → 文件"的直查，不引入路径拼接规则。
+
+
 ## 待办清单
 
 ### Phase 1.4 Judge 阶段待办
