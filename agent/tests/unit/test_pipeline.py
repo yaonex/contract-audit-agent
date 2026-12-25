@@ -281,7 +281,9 @@ def test_llm_unavailable_terminates(mock_slither_ok, tmp_path):
     assert report.stats.slither_findings == 1
     assert report.run_status.status == "terminated"
     assert report.run_status.completed_steps == ["static_analysis", "context_construction"]
-    assert "discoverer" in report.run_status.not_run_steps
+    # discoverer RAN and failed: it is the termination stage, not a skipped step.
+    assert report.run_status.terminated_at == "discoverer"
+    assert report.run_status.not_run_steps == []
 
     term_degs = [d for d in report.degradations if d.type == DegradationType.EXECUTION_TERMINATED]
     assert len(term_degs) == 1
@@ -510,8 +512,8 @@ def test_termination_funnel_and_summary_details(tmp_path):
     assert report.run_status.terminated_at == "static_analysis"
     assert "not found" in (report.run_status.termination_reason or "").lower()
     assert report.run_status.completed_steps == []
-    assert "static_analysis" in report.run_status.not_run_steps
-    assert "discoverer" in report.run_status.not_run_steps
+    # The failing stage is reported by terminated_at; only the later stages are "not run".
+    assert report.run_status.not_run_steps == ["context_construction", "discoverer"]
 
     assert report.stats.slither_status == "skipped"
     assert report.stats.slither_findings is None
@@ -524,7 +526,8 @@ def test_termination_funnel_and_summary_details(tmp_path):
     md = render_markdown(report)
     assert "**Run Status**: `terminated`" in md
     assert "**Terminated At**: `static_analysis`" in md
-    assert "static_analysis, context_construction, discoverer" in md
+    assert "- **Not Run Steps**: context_construction, discoverer" in md
+    assert "- **Completed Steps**: none" in md
     assert "**Slither Findings**: 未执行（因前序终止）" in md
     assert "tool_missing" not in md
     assert "Execution Terminated: Zero Findings (Incomplete Run)" in md

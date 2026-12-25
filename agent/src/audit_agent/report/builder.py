@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from audit_agent.config import Settings, get_settings
-from audit_agent.report.sanitize import sanitize_paths
+from audit_agent.report.sanitize import redact_secrets, sanitize_paths
 from audit_agent.schemas.finding import Finding, FindingStatus, Severity
 from audit_agent.schemas.report import (
     AuditReport,
@@ -331,8 +331,8 @@ def build_report(
         clean_rec = DegradationRecord(
             stage=rec.stage,
             type=rec.type,
-            description=sanitize_paths(rec.description, root),
-            impact=sanitize_paths(rec.impact, root),
+            description=sanitize_paths(redact_secrets(rec.description), root),
+            impact=sanitize_paths(redact_secrets(rec.impact), root),
             location=sanitize_paths(rec.location, root) if rec.location else None,
         )
         key = (clean_rec.stage, clean_rec.type.value, clean_rec.description)
@@ -406,14 +406,22 @@ def build_report(
     elif is_terminated:
         term_deg = next((d for d in all_degradations if d.type == DegradationType.EXECUTION_TERMINATED), None)
         raw_reason = termination_reason or (term_deg.description if term_deg else "Execution terminated early")
-        clean_reason = sanitize_paths(raw_reason, root)
+        clean_reason = sanitize_paths(redact_secrets(raw_reason), root)
         term_stage = term_deg.stage if (term_deg and term_deg.stage) else (not_run[0] if not_run else "unknown")
+        # "Not run" means SKIPPED. The stage that ran and failed is reported by terminated_at;
+        # listing it in both places reads like a contradiction ("terminated at discoverer,
+        # steps not run: discoverer").
+        skipped = (
+            all_steps[all_steps.index(term_stage) + 1 :]
+            if term_stage in all_steps
+            else [s for s in not_run if s != term_stage]
+        )
         run_status_obj = RunStatus(
             status=ExecutionStatus.TERMINATED,
             terminated_at=term_stage,
             termination_reason=clean_reason,
             completed_steps=completed,
-            not_run_steps=not_run,
+            not_run_steps=skipped,
         )
     else:
         run_status_obj = RunStatus(

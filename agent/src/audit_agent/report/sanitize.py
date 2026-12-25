@@ -60,6 +60,31 @@ _UNIX_PATH = re.compile(
     r"(?<![a-zA-Z0-9_:/])/(?:[a-zA-Z0-9_.\-]+/)+[a-zA-Z0-9_.\-]*"
 )
 
+# Provider/auth errors are copied into termination reasons and degradation records, and they
+# quote the credential (even in masked form) or the bearer token. A report is a shared
+# artifact, so scrub those fragments before they leave the process.
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # "api key: ****0c17", "api_key is ****abcd" (provider-masked form)
+    (re.compile(r"(?i)\b(api[ _-]?key)(\s*[:=]\s*|\s+is\s+)(\*{2,}[\w-]+)"), r"\1\2<redacted>"),
+    # "api_key=abc123" / "api-key: abc123" (skip an already-redacted value)
+    (
+        re.compile(r"(?i)\b(api[ _-]?key)\s*[:=]\s*(?!<redacted>)([^\s,;'\"]+)"),
+        r"\1=<redacted>",
+    ),
+    (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{8,}\b"), "<redacted-key>"),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._\-]{8,}"), r"\1<redacted>"),
+)
+
+
+def redact_secrets(text: str | None) -> str:
+    """Replace credential-looking fragments in free text (e.g. provider error messages)."""
+    if not text:
+        return ""
+    out = text
+    for pattern, repl in _SECRET_PATTERNS:
+        out = pattern.sub(repl, out)
+    return out
+
 
 def sanitize_paths(text: str | None, root: Path | str | None = None) -> str:
     """Sanitize absolute machine paths in free text.
